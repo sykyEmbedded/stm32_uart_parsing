@@ -52,6 +52,8 @@ void SystemClock_Config(void);
 static void MX_GPIO_Init(void);
 /* USER CODE BEGIN PFP */
 
+void service_blinking_led(uint32_t period);
+
 /* USER CODE END PFP */
 
 /* Private user code ---------------------------------------------------------*/
@@ -99,8 +101,7 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
-    HAL_GPIO_TogglePin(GPIOA, GPIO_PIN_5);
-    HAL_Delay(1000);
+    service_blinking_led(30);
 
   }
   /* USER CODE END 3 */
@@ -199,6 +200,16 @@ static void MX_GPIO_Init(void)
 }
 
 /* USER CODE BEGIN 4 */
+
+void service_blinking_led(uint32_t period){
+  static uint32_t time_last_blink = 0;
+
+  if(HAL_GetTick() - time_last_blink > period){
+    HAL_GPIO_TogglePin(GPIOA, GPIO_PIN_5);
+    time_last_blink = HAL_GetTick();
+  }
+  
+}
 
 /* USER CODE END 4 */
 
