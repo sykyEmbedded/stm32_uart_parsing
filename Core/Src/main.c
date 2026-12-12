@@ -18,6 +18,9 @@
 /* USER CODE END Header */
 /* Includes ------------------------------------------------------------------*/
 #include "main.h"
+#include "stm32g4xx_hal_def.h"
+#include "stm32g4xx_hal_uart.h"
+#include <stddef.h>
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
@@ -26,6 +29,13 @@
 
 /* Private typedef -----------------------------------------------------------*/
 /* USER CODE BEGIN PTD */
+typedef enum {
+  UART_SOF_0,
+  UART_SOF_1,
+  LENGTH,
+  COMMA,
+  PAYLOAD
+} Uart_ParseStatus_TypeDef;
 
 /* USER CODE END PTD */
 
@@ -52,8 +62,9 @@ static void MX_GPIO_Init(void);
 static void MX_LPUART1_UART_Init(void);
 /* USER CODE BEGIN PFP */
 
-void service_blinking_led(uint32_t period);
-
+static void service_blinking_led(uint32_t period);
+static void service_uart(uint8_t uart_char);
+static int hex_to_u16(const uint8_t *buffer, size_t buffer_size, uint16_t *u16_num);
 /* USER CODE END PFP */
 
 /* Private user code ---------------------------------------------------------*/
@@ -93,6 +104,9 @@ int main(void)
   MX_LPUART1_UART_Init();
   /* USER CODE BEGIN 2 */
 
+  uint8_t uart_char;
+  HAL_StatusTypeDef uart_ret;
+
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -100,6 +114,10 @@ int main(void)
   while (1)
   {
     /* USER CODE END WHILE */
+    uart_ret = HAL_UART_Receive(&hlpuart1, &uart_char, 1, 0);
+    if(uart_ret == HAL_OK){
+      service_uart(uart_char);
+    }
 
     /* USER CODE BEGIN 3 */
     service_blinking_led(30);
@@ -243,7 +261,21 @@ static void MX_GPIO_Init(void)
 
 /* USER CODE BEGIN 4 */
 
-void service_blinking_led(uint32_t period){
+static int hex_to_u16(const uint8_t *buffer, size_t buffer_size, uint16_t *u16_num) {
+    uint16_t value = 0;
+    for (size_t i = 0; i < buffer_size; i++) {
+        uint8_t c = buffer[i];
+        if      (c >= '0' && c <= '9') c -= '0';
+        else if (c >= 'A' && c <= 'F') c -= 'A' - 10;
+        else if (c >= 'a' && c <= 'f') c -= 'a' - 10;
+        else return -1;                 // not a hex digit
+        value = (value << 4) | c;
+    }
+    *u16_num = value;
+    return 0;
+}
+
+static void service_blinking_led(uint32_t period){
   static uint32_t time_last_blink = 0;
 
   if(HAL_GetTick() - time_last_blink > period){
@@ -251,6 +283,53 @@ void service_blinking_led(uint32_t period){
     time_last_blink = HAL_GetTick();
   }
   
+}
+
+static void service_uart(uint8_t uart_char){
+  static Uart_ParseStatus_TypeDef status = UART_SOF_0;
+  static uint16_t payload_length = 0;
+
+  static uint8_t length_buf[5]; // Up to 3 hex digits, but give some buffer
+  static size_t length_buf_idx = 0;
+
+  static uint8_t payload[0xFFF]; // Max size
+  static size_t payload_idx = 0;
+
+  if((status == UART_SOF_0) && (uart_char == 0x24)){ // $
+    status = UART_SOF_1;
+  }
+  else if((status == UART_SOF_1) && (uart_char == 0x25)){ //%
+    status = LENGTH;
+  }
+  else if((status == LENGTH) && (uart_char == 0x2C)){ // ,
+    status = PAYLOAD;
+    if(hex_to_u16(length_buf, length_buf_idx, &payload_length) != 0){
+      goto reset_parser;
+    }
+
+    if(payload_length == 0){
+      goto reset_parser;
+    }
+
+  }
+  else if ((status == LENGTH) && (length_buf_idx < 3)){
+    length_buf[length_buf_idx++] = uart_char;
+  }
+  else if ((status == PAYLOAD) && (payload_idx < payload_length)){
+    payload[payload_idx++] = uart_char;
+    if(payload_idx == payload_length){
+      HAL_UART_Transmit(&hlpuart1, payload, (uint16_t) payload_length, 0xFFFF);
+      goto reset_parser;
+    }
+  }
+
+  else{
+
+reset_parser:
+    length_buf_idx = 0;
+    payload_idx = 0;
+    status = UART_SOF_0;
+  }
 }
 
 /* USER CODE END 4 */
