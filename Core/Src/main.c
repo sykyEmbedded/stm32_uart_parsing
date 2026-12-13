@@ -103,6 +103,8 @@ int main(void)
 
     /* USER CODE BEGIN 3 */
     service_blinking_led(30);
+    for(volatile int i = 0; i < 5000; i++); 
+    
 
   }
   /* USER CODE END 3 */
