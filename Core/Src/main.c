@@ -123,7 +123,7 @@ int main(void)
   {
     /* USER CODE END WHILE */
     if(send_uart_message){
-      // HAL_UART_Transmit(&hlpuart1, rx_buffer, payload_length, 0xFFF);
+      HAL_UART_Transmit(&hlpuart1, rx_buffer, payload_length, 0xFFF);
       send_uart_message = false;
     }
 
