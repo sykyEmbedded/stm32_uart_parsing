@@ -295,41 +295,63 @@ static void service_uart(uint8_t uart_char){
   static uint8_t payload[0xFFF]; // Max size
   static size_t payload_idx = 0;
 
-  if((status == UART_SOF_0) && (uart_char == 0x24)){ // $
-    status = UART_SOF_1;
-  }
-  else if((status == UART_SOF_1) && (uart_char == 0x25)){ //%
-    status = LENGTH;
-  }
-  else if((status == LENGTH) && (uart_char == 0x2C)){ // ,
-    status = PAYLOAD;
-    if(hex_to_u16(length_buf, length_buf_idx, &payload_length) != 0){
-      goto reset_parser;
-    }
+  switch (status) {
 
-    if(payload_length == 0){
-      goto reset_parser;
-    }
+    case UART_SOF_0:
+      if(uart_char == 0x24){ // $
+        status = UART_SOF_1;
+      } else{ // Invalid char
+        break;
+      }
+      return;
+    
+    case UART_SOF_1:
+      if(uart_char == 0x25){ // %
+        status = LENGTH;
+      } else{ // Invalid char
+        break;
+      }
+      return;
+    
+    case LENGTH:
+      if(uart_char == 0x2C){ //,
+        status = PAYLOAD;
 
-  }
-  else if ((status == LENGTH) && (length_buf_idx < 3)){
-    length_buf[length_buf_idx++] = uart_char;
-  }
-  else if ((status == PAYLOAD) && (payload_idx < payload_length)){
-    payload[payload_idx++] = uart_char;
-    if(payload_idx == payload_length){
-      HAL_UART_Transmit(&hlpuart1, payload, (uint16_t) payload_length, 0xFFFF);
-      goto reset_parser;
-    }
+        if(hex_to_u16(length_buf, length_buf_idx, &payload_length) != 0){
+          break;
+        }
+        else if(payload_length == 0){
+          break;
+        }
+
+      } else if(length_buf_idx < 3){
+        length_buf[length_buf_idx++] = uart_char;
+      } else{ // Buffer overflow, more digits than expected
+        break; 
+      }
+
+      return;
+
+    case PAYLOAD:
+      if(payload_idx < payload_length){
+        payload[payload_idx++] = uart_char;
+        if(payload_idx == payload_length){
+          HAL_UART_Transmit(&hlpuart1, payload, (uint16_t) payload_length, 0xFFFF);
+          break;
+        } else{
+          return;
+        }
+      }
+
+      break;
+    
+    default:
+      break;
   }
 
-  else{
-
-reset_parser:
-    length_buf_idx = 0;
-    payload_idx = 0;
-    status = UART_SOF_0;
-  }
+  length_buf_idx = 0;
+  payload_idx = 0;
+  status = UART_SOF_0;
 }
 
 /* USER CODE END 4 */

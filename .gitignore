@@ -1,3 +1,6 @@
 build
 mx.scratch
 !.settings
+
+# Will remove nex time after all versions tested
+log.md
