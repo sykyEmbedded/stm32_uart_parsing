@@ -23,6 +23,8 @@ Baud Rate = 115200, which is around 87us between bytes (8N1 -> 10 / 115200). So 
 There is a slow task here: `for(volatile int i = 0; i < 5000; i++); `
 
 ## Results
+The various methods are on different branches. Note that documentation is only updated on this branch (`main`) but the implementation of blocking/interrupt / DMA (WIP) are on separate branches. 
+
 ### Blocking
 - All tests fail with slow task enabled, but pass with the slow task disabled. So if a task takes too long of the CPU, the main loop is unable to service the UART buffer
 
