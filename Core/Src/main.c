@@ -18,14 +18,30 @@
 /* USER CODE END Header */
 /* Includes ------------------------------------------------------------------*/
 #include "main.h"
+#include "stm32g4xx_hal_def.h"
+#include "stm32g4xx_hal_uart.h"
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
+#include <stdbool.h>
 
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
 /* USER CODE BEGIN PTD */
+
+typedef enum{
+  SOF_0,
+  SOF_1,
+  LENGTH,
+  PAYLOAD
+} Uart_ParseStatus_Typedef;
+
+volatile Uart_ParseStatus_Typedef uart_parse_status = SOF_0;
+volatile char length_buffer[3]; // Store length in hex and later convert
+volatile size_t length_buffer_idx = 0; // Pointer
+volatile bool send_uart_message = false;
+volatile uint16_t payload_length = 0;
 
 /* USER CODE END PTD */
 
@@ -43,6 +59,7 @@
 UART_HandleTypeDef hlpuart1;
 
 /* USER CODE BEGIN PV */
+uint8_t rx_buffer[0xFFF];
 
 /* USER CODE END PV */
 
@@ -53,6 +70,7 @@ static void MX_LPUART1_UART_Init(void);
 /* USER CODE BEGIN PFP */
 
 void service_blinking_led(uint32_t period);
+static int hex_to_u16(const uint8_t *buffer, size_t buffer_size, uint16_t *u16_num);
 
 /* USER CODE END PFP */
 
@@ -97,9 +115,17 @@ int main(void)
 
   /* Infinite loop */
   /* USER CODE BEGIN WHILE */
+
+  // Start searching for SOF + Length
+  HAL_UART_Receive_IT(&hlpuart1, rx_buffer, 1);
+
   while (1)
   {
     /* USER CODE END WHILE */
+    if(send_uart_message){
+      // HAL_UART_Transmit(&hlpuart1, rx_buffer, payload_length, 0xFFF);
+      send_uart_message = false;
+    }
 
     /* USER CODE BEGIN 3 */
     service_blinking_led(30);
@@ -251,6 +277,78 @@ void service_blinking_led(uint32_t period){
     time_last_blink = HAL_GetTick();
   }
   
+}
+
+/**
+ * @brief 
+ * 
+ * @param buffer 
+ * @param buffer_size 
+ * @param u16_num 
+ * @return int 0 if ok, -1 if failed
+ */
+static int hex_to_u16(const uint8_t *buffer, size_t buffer_size, uint16_t *u16_num) {
+    uint16_t value = 0;
+    for (size_t i = 0; i < buffer_size; i++) {
+        uint8_t c = buffer[i];
+        if      (c >= '0' && c <= '9') c -= '0';
+        else if (c >= 'A' && c <= 'F') c -= 'A' - 10;
+        else if (c >= 'a' && c <= 'f') c -= 'a' - 10;
+        else return -1;                 // not a hex digit
+        value = (value << 4) | c;
+    }
+    *u16_num = value;
+    return 0;
+}
+
+void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
+{
+  switch(uart_parse_status){
+    case SOF_0:
+      if(rx_buffer[0] == 0x24){ // $
+        uart_parse_status = SOF_1;
+      }
+      break;
+    case SOF_1:
+      if(rx_buffer[0] == 0x25){ // %
+        uart_parse_status = LENGTH;
+        length_buffer_idx = 0;
+      }
+      break;
+    case LENGTH:
+      if(rx_buffer[0] == 0x2C){ // ,
+        uint16_t _payload_length;
+        if(hex_to_u16(length_buffer, length_buffer_idx, &_payload_length) == -1){
+          uart_parse_status = SOF_0;
+        } 
+        else if (_payload_length == 0) {
+          uart_parse_status = SOF_0;
+        } else{
+          payload_length = _payload_length; // Copy the value over;
+          uart_parse_status = PAYLOAD;
+          HAL_UART_Receive_IT(&hlpuart1, rx_buffer, payload_length);
+          return;
+        }
+      } else if (length_buffer_idx < 3){
+        length_buffer[length_buffer_idx++] = rx_buffer[0];
+      } else{
+        uart_parse_status = SOF_0;
+      }
+  
+      break;
+
+    case PAYLOAD:
+      // Interrupt has fired, so we can send the UART message now. 
+      // Reset state machine
+      uart_parse_status = SOF_0;
+      send_uart_message = true;
+      break;
+
+    default:
+      break;
+  }
+	
+	HAL_UART_Receive_IT(&hlpuart1, rx_buffer, 1);
 }
 
 /* USER CODE END 4 */
