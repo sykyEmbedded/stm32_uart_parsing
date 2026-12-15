@@ -24,7 +24,9 @@
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 #include <stdbool.h>
+#include <stddef.h>
 
+#define CBUF_SIZE 64
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -37,11 +39,13 @@ typedef enum{
   PAYLOAD
 } Uart_ParseStatus_Typedef;
 
-volatile Uart_ParseStatus_Typedef uart_parse_status = SOF_0;
-volatile char length_buffer[3]; // Store length in hex and later convert
-volatile size_t length_buffer_idx = 0; // Pointer
-volatile bool send_uart_message = false;
-volatile uint16_t payload_length = 0;
+typedef struct {
+  volatile uint8_t buffer[CBUF_SIZE]; // default size 
+  volatile size_t head;
+  volatile size_t tail;
+} Circular_Buffer_TypeDef;
+
+uint8_t uart_rx_buffer[1];
 
 /* USER CODE END PTD */
 
@@ -59,7 +63,7 @@ volatile uint16_t payload_length = 0;
 UART_HandleTypeDef hlpuart1;
 
 /* USER CODE BEGIN PV */
-uint8_t rx_buffer[0xFFF];
+Circular_Buffer_TypeDef cbuf;
 
 /* USER CODE END PV */
 
@@ -71,6 +75,11 @@ static void MX_LPUART1_UART_Init(void);
 
 void service_blinking_led(uint32_t period);
 static int hex_to_u16(const uint8_t *buffer, size_t buffer_size, uint16_t *u16_num);
+
+void cbuf_init();
+int cbuf_add(uint8_t item);
+int cbuf_pop(uint8_t *item);
+size_t cbuf_size();
 
 /* USER CODE END PFP */
 
@@ -117,16 +126,95 @@ int main(void)
   /* USER CODE BEGIN WHILE */
 
   // Start searching for SOF + Length
-  HAL_UART_Receive_IT(&hlpuart1, rx_buffer, 1);
+  cbuf_init();
+  HAL_UART_Receive_IT(&hlpuart1, uart_rx_buffer, 1);
+
+  static uint8_t payload_msg_buffer[0xFFF];
+  static uint16_t payload_length = 0;
+  static uint16_t payload_idx = 0;
+
+  static Uart_ParseStatus_Typedef status = SOF_0;
+  static uint8_t byte_recv;
+
+  static uint8_t length_buf[5]; // Up to 3 hex digits, but give some buffer
+  static size_t length_buf_idx = 0;
+
+  static int ret_code;
+  static bool reset_state_machine = false;
+
 
   while (1)
   {
     /* USER CODE END WHILE */
-    if(send_uart_message){
-      // HAL_UART_Transmit(&hlpuart1, rx_buffer, payload_length, 0xFFF);
-      send_uart_message = false;
-    }
+    
+    if(cbuf_size() > 0){
+      ret_code = cbuf_pop(&byte_recv);
+      if(ret_code != 0){
+        status = SOF_0; // restart from scratch
+      }
+      else{
+        switch (status) {
+          case SOF_0:
+            if(byte_recv == 0x24){
+              status = SOF_1;
+            } else{
+              reset_state_machine = true;
+            }
+            break;
+          case SOF_1:
+            if(byte_recv == 0x25){
+              status = LENGTH;
+              length_buf_idx = 0;
+            } else {
+              reset_state_machine = true;
+            }
+            break;
+          case LENGTH:
+            if(byte_recv == 0x2C){
+              if(hex_to_u16(length_buf, length_buf_idx, &payload_length) == 0){
+                status = PAYLOAD;
+                payload_idx = 0;
 
+                if(payload_length == 0){ // nothing to send over
+                  reset_state_machine = true;
+                }
+              }
+              else{
+                reset_state_machine = true;
+              }
+            } else if (length_buf_idx >= 3){ // More than 3 digits in buffer
+              reset_state_machine = true;
+            } else{
+              length_buf[length_buf_idx++] = byte_recv;
+            }
+            break;
+          case PAYLOAD:
+            if(payload_idx < payload_length){
+              payload_msg_buffer[payload_idx++] = byte_recv;
+            }
+            
+            // Check if all bytes have been recv
+            if(payload_idx == payload_length){
+              HAL_UART_Transmit(&hlpuart1, payload_msg_buffer, payload_length, 0xFFF);
+              reset_state_machine = true;
+            }
+
+            break;
+
+          default:
+            break;        
+        }
+      }
+
+
+
+      if(reset_state_machine){
+        status = SOF_0;
+        reset_state_machine = false;
+      }
+
+    }
+    
     /* USER CODE BEGIN 3 */
     service_blinking_led(30);
     for(volatile int i = 0; i < 5000; i++); 
@@ -303,52 +391,46 @@ static int hex_to_u16(const uint8_t *buffer, size_t buffer_size, uint16_t *u16_n
 
 void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
 {
-  switch(uart_parse_status){
-    case SOF_0:
-      if(rx_buffer[0] == 0x24){ // $
-        uart_parse_status = SOF_1;
-      }
-      break;
-    case SOF_1:
-      if(rx_buffer[0] == 0x25){ // %
-        uart_parse_status = LENGTH;
-        length_buffer_idx = 0;
-      }
-      break;
-    case LENGTH:
-      if(rx_buffer[0] == 0x2C){ // ,
-        uint16_t _payload_length;
-        if(hex_to_u16(length_buffer, length_buffer_idx, &_payload_length) == -1){
-          uart_parse_status = SOF_0;
-        } 
-        else if (_payload_length == 0) {
-          uart_parse_status = SOF_0;
-        } else{
-          payload_length = _payload_length; // Copy the value over;
-          uart_parse_status = PAYLOAD;
-          HAL_UART_Receive_IT(&hlpuart1, rx_buffer, payload_length);
-          return;
-        }
-      } else if (length_buffer_idx < 3){
-        length_buffer[length_buffer_idx++] = rx_buffer[0];
-      } else{
-        uart_parse_status = SOF_0;
-      }
-  
-      break;
+  cbuf_add(uart_rx_buffer[0]);
+	HAL_UART_Receive_IT(&hlpuart1, uart_rx_buffer, 1);
+}
 
-    case PAYLOAD:
-      // Interrupt has fired, so we can send the UART message now. 
-      // Reset state machine
-      uart_parse_status = SOF_0;
-      send_uart_message = true;
-      break;
 
-    default:
-      break;
+void cbuf_init(){
+  for(size_t i = 0; i < CBUF_SIZE; i++){
+    cbuf.buffer[i] = 0;
   }
-	
-	HAL_UART_Receive_IT(&hlpuart1, rx_buffer, 1);
+
+  cbuf.head = 0;
+  cbuf.tail = 0;
+}
+
+int cbuf_add(uint8_t item){
+  if( (cbuf.head + 1)%CBUF_SIZE == cbuf.tail){
+    return -1;
+  }
+
+  cbuf.buffer[cbuf.head]  = item;
+
+  cbuf.head = (cbuf.head+1)%CBUF_SIZE;
+
+  return 0;
+} 
+
+int cbuf_pop(uint8_t *item){
+  if(cbuf.head == cbuf.tail){
+    return -1;
+  }
+
+  *item = cbuf.buffer[cbuf.tail];
+
+  cbuf.tail = (cbuf.tail+1)%CBUF_SIZE;
+
+  return 0;
+}
+
+size_t cbuf_size(){
+  return(cbuf.head + CBUF_SIZE - cbuf.tail) % CBUF_SIZE;
 }
 
 /* USER CODE END 4 */
