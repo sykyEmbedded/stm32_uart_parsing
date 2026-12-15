@@ -44,3 +44,34 @@ PASS random 1024B                 len=1024  first=   63.98 ms  last=   89.56 ms 
 PASS random 4094B                 len=4094  first=   59.31 ms  last=  355.80 ms  [echo gap 64.7 ms: not one shot]
 PASS random 4095B                 len=4095  first=   50.54 ms  last=  355.51 ms  [echo gap 65.6 ms: not one shot]
 ```
+
+### Arduino Like Implementation
+In the Arduino implementation, the interrupt implementation is fixed - we always add a single character to a circular buffer.
+
+The problem is that if the rx buffer is not large enough, the main loop can't service it fast enough leading to buffer overflow.This can be observed by the results of the uart test, note rx buffer size is 64.
+
+```
+PASS spec example                 len=  10  first=    5.88 ms  last=    5.88 ms
+PASS random 0B                    len=   0  first=     nan ms  last=     nan ms
+PASS random 1B                    len=   1  first=    1.93 ms  last=    1.93 ms
+PASS random 15B                   len=  15  first=    8.27 ms  last=    8.27 ms
+PASS random 16B                   len=  16  first=    9.01 ms  last=    9.01 ms
+FAIL random 255B                  len= 255  first=     nan ms  last=     nan ms
+     expected 255 B, got 0 B, extra 0 B
+FAIL random 256B                  len= 256  first=     nan ms  last=     nan ms
+     expected 256 B, got 0 B, extra 0 B
+FAIL random 1024B                 len=1024  first=   53.19 ms  last=   53.19 ms
+     expected 1024 B, got 255 B, extra 0 B
+     got:      b'S0~q\\C*N9>qwv:(A1a60T;w<zGbC%WKXF`kX],H~7ZLpL9OBA2S7Y0H(mJp['
+     expected: b'*7XUb<<hvEnCKbd6vT:`i}r*LERG@Z</Zl{i#g<mF`G3__MY9$$cJN[%pq4q'
+FAIL random 4094B                 len=4094  first=     nan ms  last=     nan ms
+     expected 4094 B, got 0 B, extra 0 B
+FAIL random 4095B                 len=4095  first=     nan ms  last=     nan ms
+     expected 4095 B, got 0 B, extra 0 B
+FAIL embedded header/commas       len=  16  first=     nan ms  last=     nan ms
+     expected 16 B, got 0 B, extra 0 B
+FAIL all byte values              len= 256  first=     nan ms  last=     nan ms
+     expected 256 B, got 0 B, extra 0 B
+```
+
+Intersting lesson here, that we definitely need to ensure there is no long running task that could fill up the buffer.
