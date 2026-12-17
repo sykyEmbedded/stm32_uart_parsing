@@ -1,11 +1,18 @@
 # STM32 UART Parsing
-
-Explores various ways of parsing UART data.
+The goal of this repo is to explores various ways of parsing UART data.
 
 The 3 most common ways are
 - Blocking
 - Interrupt
 - DMA based
+
+- [STM32 UART Parsing](#stm32-uart-parsing)
+  - [Method](#method)
+  - [Results](#results)
+    - [Blocking](#blocking)
+    - [Interrupt](#interrupt)
+    - [Arduino Like Implementation](#arduino-like-implementation)
+    - [DMA Implementation](#dma-implementation)
 
 ## Method
 CPU sends a message in the form of
@@ -23,14 +30,14 @@ Baud Rate = 115200, which is around 87us between bytes (8N1 -> 10 / 115200). So 
 There is a slow task here: `for(volatile int i = 0; i < 5000; i++); `
 
 ## Results
-The various methods are on different branches. Note that documentation is only updated on this branch (`main`) but the implementation of blocking/interrupt / DMA (WIP) are on separate branches. 
+The various methods are on different branches. Note that documentation is only updated on this branch (`main`) but the implementation of blocking/interrupt / DMA are on separate branches. 
 
 ### Blocking
 - All tests fail with slow task enabled, but pass with the slow task disabled. So if a task takes too long of the CPU, the main loop is unable to service the UART buffer
 
 ### Interrupt
 - All tests pass, even with the slow task enabled, but its not one shot - i.e replying takes a while as it takes time for long UART messages to be send - this is also observed by the LED blinking frequency decreasing as CPU is needed to send UART bytes
-- Interesting learning point is that you can continuiously configure the number of bytes until an interrupt is generated which saves alot of CPU time. 
+- Interesting learning point is that you can continuiously configure the number of bytes until the callback is generated which saves alot of CPU time(?). 
 
 ```
 PASS spec example                 len=  10  first=    2.46 ms  last=    2.46 ms
@@ -78,7 +85,7 @@ Intersting lesson here, that we definitely need to ensure there is no long runni
 
 
 ### DMA Implementation
-Circular, with idle interrupt, works but not much improvement over interrupts. This makes sense since the only bandwith being saved is interrupts from SOF/EOF/length etc.
+Normal, with idle interrupt, works but not much improvement over interrupts. This makes sense since the only bandwith being saved is interrupts from SOF/EOF/length etc.
 
 ```
 PASS spec example                 len=  10  first=    2.47 ms  last=    2.47 ms
@@ -92,3 +99,13 @@ PASS random 1024B                 len=1024  first=   49.62 ms  last=   89.89 ms 
 PASS random 4094B                 len=4094  first=   59.40 ms  last=  355.10 ms  [echo gap 62.8 ms: not one shot]
 PASS random 4095B                 len=4095  first=   62.40 ms  last=  356.21 ms  [echo gap 63.9 ms: not one shot]
 ```
+
+However, `HAL_UART_Transmit_DMA` is actually quite insane - like the LED did not stop blinking at all. 
+
+
+## Initial Conclusions
+Frankly, Interrupt and DMA based don't seem to be very different, but from what I've read online
+- Interrupt: An interrupt is generated for every byte. This is needed to clear the RX data register
+- DMA: there's no CPU involvement, any byte received goes directly to memory. 
+
+So i guess DMA is necessary over very high baud rates, lets test that!
