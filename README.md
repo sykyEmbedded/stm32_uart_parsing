@@ -75,3 +75,20 @@ FAIL all byte values              len= 256  first=     nan ms  last=     nan ms
 ```
 
 Intersting lesson here, that we definitely need to ensure there is no long running task that could fill up the buffer.
+
+
+### DMA Implementation
+Circular, with idle interrupt, works but not much improvement over interrupts. This makes sense since the only bandwith being saved is interrupts from SOF/EOF/length etc.
+
+```
+PASS spec example                 len=  10  first=    2.47 ms  last=    2.47 ms
+PASS random 0B                    len=   0  first=     nan ms  last=     nan ms
+PASS random 1B                    len=   1  first=    0.84 ms  last=    0.84 ms
+PASS random 15B                   len=  15  first=    3.32 ms  last=    3.32 ms
+PASS random 16B                   len=  16  first=    3.65 ms  last=    3.65 ms
+PASS random 255B                  len= 255  first=   45.05 ms  last=   45.05 ms
+PASS random 256B                  len= 256  first=   45.16 ms  last=   45.16 ms
+PASS random 1024B                 len=1024  first=   49.62 ms  last=   89.89 ms  [echo gap 40.3 ms: not one shot]
+PASS random 4094B                 len=4094  first=   59.40 ms  last=  355.10 ms  [echo gap 62.8 ms: not one shot]
+PASS random 4095B                 len=4095  first=   62.40 ms  last=  356.21 ms  [echo gap 63.9 ms: not one shot]
+```
