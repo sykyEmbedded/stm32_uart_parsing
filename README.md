@@ -1,5 +1,5 @@
 # STM32 UART Parsing
-The goal of this repo is to explores various ways of parsing UART data.
+The goal of this repo is to explores various ways of parsing UART data on a STM32 Nucleo Board.
 
 The 3 most common ways are
 - Blocking
@@ -85,7 +85,7 @@ Intersting lesson here, that we definitely need to ensure there is no long runni
 
 
 ### DMA Implementation
-Normal, with idle interrupt, works but not much improvement over interrupts. This makes sense since the only bandwith being saved is interrupts from SOF/EOF/length etc.
+Normal, with idle interrupt, works but not much improvement over interrupts. This makes sense since the only bandwith being saved is interrupts from SOF/EOF/length etc. Its possibly not very fair since im using idle interrupt, which is a different method from the original parsing.
 
 ```
 PASS spec example                 len=  10  first=    2.47 ms  last=    2.47 ms
@@ -108,4 +108,4 @@ Frankly, Interrupt and DMA based don't seem to be very different, but from what 
 - Interrupt: An interrupt is generated for every byte. This is needed to clear the RX data register
 - DMA: there's no CPU involvement, any byte received goes directly to memory. 
 
-So DMA would be more useful if I have tasks to complete as I dont need to spend CPU time on receiving data. 
+So DMA would be more useful if I have tasks to complete as I dont need to spend any CPU time on receiving data, only on parsing. I don't have a very clean way to receive DMA data currently (without using idle event), perhaps a ping-pong buffer, where on the half-complete / complete callback, process the stream of data in the state machine and save the state, *while* DMA is happening? Quite complex. I guess that is the drawback of using DMA, its abit more complex, because its kinda running in parallel so you need to handle that case.
