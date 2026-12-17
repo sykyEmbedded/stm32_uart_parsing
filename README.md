@@ -103,9 +103,9 @@ PASS random 4095B                 len=4095  first=   62.40 ms  last=  356.21 ms 
 However, `HAL_UART_Transmit_DMA` is actually quite insane - like the LED did not stop blinking at all. 
 
 
-## Initial Conclusions
+## Conclusions
 Frankly, Interrupt and DMA based don't seem to be very different, but from what I've read online
 - Interrupt: An interrupt is generated for every byte. This is needed to clear the RX data register
 - DMA: there's no CPU involvement, any byte received goes directly to memory. 
 
-So i guess DMA is necessary over very high baud rates, lets test that!
+So DMA would be more useful if I have tasks to complete as I dont need to spend CPU time on receiving data. 
