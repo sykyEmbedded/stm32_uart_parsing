@@ -21,6 +21,8 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
+#include <stdbool.h>
+#include <stdint.h>
 
 /* USER CODE END Includes */
 
@@ -45,6 +47,11 @@ DMA_HandleTypeDef hdma_lpuart1_rx;
 
 /* USER CODE BEGIN PV */
 
+#define RX_DATA_LEN 0xFFF + 7
+uint8_t rx_data[RX_DATA_LEN]; // 0xfff is the largest length possible, then $%FFF,
+volatile size_t idle_size;
+volatile bool ready_to_send = false;
+
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -55,6 +62,7 @@ static void MX_LPUART1_UART_Init(void);
 /* USER CODE BEGIN PFP */
 
 void service_blinking_led(uint32_t period);
+static int hex_to_u16(const uint8_t *buffer, size_t buffer_size, uint16_t *u16_num);
 
 /* USER CODE END PFP */
 
@@ -96,6 +104,12 @@ int main(void)
   MX_LPUART1_UART_Init();
   /* USER CODE BEGIN 2 */
 
+
+  HAL_UARTEx_ReceiveToIdle_DMA(&hlpuart1, rx_data, RX_DATA_LEN);
+
+  uint8_t size_array[5];
+  uint16_t payload_size;
+
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -107,6 +121,26 @@ int main(void)
     /* USER CODE BEGIN 3 */
     service_blinking_led(30);
     for(volatile int i = 0; i < 5000; i++); 
+
+
+    if(ready_to_send){
+      if((rx_data[0] == 0x24) && (rx_data[1] == 0x25)){
+        for(size_t i = 0; i < 4; i++){  // up to 3 digits
+          size_t index_after_sof = i + 2;
+          if(rx_data[index_after_sof] == 0x2C){
+            if(hex_to_u16(size_array, i, &payload_size) == 0){
+              HAL_UART_Transmit(&hlpuart1, &rx_data[index_after_sof+1], payload_size, 0xFFF);
+              break;
+            }
+          } else{
+            size_array[i] = rx_data[index_after_sof];
+          }
+        }
+      }
+
+      ready_to_send = false;
+      HAL_UARTEx_ReceiveToIdle_DMA(&hlpuart1, rx_data, RX_DATA_LEN);
+    }
     
 
   }
@@ -271,6 +305,29 @@ void service_blinking_led(uint32_t period){
     time_last_blink = HAL_GetTick();
   }
   
+}
+
+
+void HAL_UARTEx_RxEventCallback(UART_HandleTypeDef *huart, uint16_t Size)
+{
+  if (HAL_UARTEx_GetRxEventType(huart) == HAL_UART_RXEVENT_HT) return; // ignore half transfer event
+
+  idle_size = Size;
+  ready_to_send = true;
+}
+
+static int hex_to_u16(const uint8_t *buffer, size_t buffer_size, uint16_t *u16_num) {
+    uint16_t value = 0;
+    for (size_t i = 0; i < buffer_size; i++) {
+        uint8_t c = buffer[i];
+        if      (c >= '0' && c <= '9') c -= '0';
+        else if (c >= 'A' && c <= 'F') c -= 'A' - 10;
+        else if (c >= 'a' && c <= 'f') c -= 'a' - 10;
+        else return -1;                 // not a hex digit
+        value = (value << 4) | c;
+    }
+    *u16_num = value;
+    return 0;
 }
 
 /* USER CODE END 4 */
