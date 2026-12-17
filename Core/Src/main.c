@@ -44,6 +44,7 @@
 /* Private variables ---------------------------------------------------------*/
 UART_HandleTypeDef hlpuart1;
 DMA_HandleTypeDef hdma_lpuart1_rx;
+DMA_HandleTypeDef hdma_lpuart1_tx;
 
 /* USER CODE BEGIN PV */
 
@@ -129,7 +130,7 @@ int main(void)
           size_t index_after_sof = i + 2;
           if(rx_data[index_after_sof] == 0x2C){
             if(hex_to_u16(size_array, i, &payload_size) == 0){
-              HAL_UART_Transmit(&hlpuart1, &rx_data[index_after_sof+1], payload_size, 0xFFF);
+              HAL_UART_Transmit_DMA(&hlpuart1, &rx_data[index_after_sof+1], payload_size);
               break;
             }
           } else{
@@ -253,6 +254,9 @@ static void MX_DMA_Init(void)
   /* DMA1_Channel1_IRQn interrupt configuration */
   HAL_NVIC_SetPriority(DMA1_Channel1_IRQn, 0, 0);
   HAL_NVIC_EnableIRQ(DMA1_Channel1_IRQn);
+  /* DMA1_Channel2_IRQn interrupt configuration */
+  HAL_NVIC_SetPriority(DMA1_Channel2_IRQn, 0, 0);
+  HAL_NVIC_EnableIRQ(DMA1_Channel2_IRQn);
 
 }
 
